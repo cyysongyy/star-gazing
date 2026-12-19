@@ -95,6 +95,12 @@ input[type=date]{width:100%;padding:10px;border-radius:10px;border:1px solid var
 #intro h1{background:linear-gradient(90deg,#ffe9b0,#9fb8ff,#d3b3ff);-webkit-background-clip:text;background-clip:text;color:transparent;font-size:36px;letter-spacing:8px;filter:drop-shadow(0 0 18px rgba(140,160,255,.5))}
 #intro .box::before{content:"✦  ✧  ✦";display:block;color:#ffd27a;letter-spacing:10px;font-size:14px;margin-bottom:10px;animation:tw 2.4s ease-in-out infinite}
 @keyframes tw{50%{opacity:.3}}
+#cmpwrap{pointer-events:auto;cursor:pointer}
+#bigcmp{position:fixed;inset:0;z-index:15;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  background:radial-gradient(ellipse at 50% 40%,rgba(30,44,100,.88),rgba(3,5,12,.96) 75%);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);touch-action:manipulation}
+#bigc{filter:drop-shadow(0 0 28px rgba(110,140,255,.45))}
+#bigtxt{font-size:22px;text-align:center;line-height:1.6}#bigtxt b{color:var(--gold);font-size:28px}#bigtxt span{font-size:15px;color:#c9d6ff}
+#bigcmp .tip{font-size:12px;color:var(--dim)}
 </style>
 </head>
 <body>
@@ -168,6 +174,7 @@ input[type=date]{width:100%;padding:10px;border-radius:10px;border:1px solid var
   <button data-p="set"><span>⚙️</span>設定說明</button>
 </div>
 
+<div id="bigcmp"><canvas id="bigc"></canvas><div id="bigtxt"></div><div class="tip">點任意處關閉 · 手機平放可直接讀方向</div></div>
 <div id="intro"><div class="box">
   <h1>星空導覽</h1>
   <p>用手機的 <b>羅盤方位</b>、<b>GPS 位置</b>、<b>日期時間</b> 與 <b>季節</b>,<br>即時算出你頭頂的星座、行星與月亮。</p>
@@ -349,7 +356,7 @@ const PLANETS=[
 ];
 
 /* ============ 狀態 ============ */
-const S={lat:23.57,lon:120.30,placeTxt:'預設:雲林北港(尚未取得定位)',
+const S={cmpHd:null,lat:23.57,lon:120.30,placeTxt:'預設:雲林北港(尚未取得定位)',
  live:true,t:Date.now(),playing:false,
  view:'ar',az:180,alt:40,fov:70,heading:0,dz:1,
  sensors:false,decl:-4.5,cal:0,
@@ -682,9 +689,17 @@ function drawSelection(){
   }
 }
 const cmpX=$('cmp').getContext('2d');
+const bigC=$('bigc'),bigX=bigC.getContext('2d');let bigOpen=false,bigPx=400;
+function curHd(){return S.sensors&&gotOri?S.cmpHd:(S.view==='ar'?S.az:S.heading);}
 function drawCompass(){
-  const c=cmpX,s=208,m=s/2;c.clearRect(0,0,s,s);
-  const hd=S.view==='ar'?S.az:S.heading;
+  const hd=curHd();drawDial(cmpX,208,hd,208);
+  if(bigOpen){drawDial(bigX,bigPx,hd,208);
+    $('bigtxt').innerHTML='朝向 <b>'+azName(hd)+' '+Math.round(hd)+'°</b>'+(S.sel?'<br><span>🎯 '+S.sel.zh+':'+azName(S.sel.az)+' '+Math.round(S.sel.az)+'°'+(S.sel.alt>0?' · 高 '+Math.round(S.sel.alt)+'°':'(在地平線下)')+'</span>':'');}
+}
+function openBig(){bigOpen=true;const css=Math.min(innerWidth*0.92,innerHeight*0.62,480);bigPx=Math.round(css*dpr);
+  bigC.width=bigC.height=bigPx;bigC.style.width=bigC.style.height=css+'px';$('bigcmp').style.display='flex';}
+function drawDial(c,px,hd,s){
+  c.setTransform(px/s,0,0,px/s,0,0);const m=s/2;c.clearRect(0,0,s,s);
   // 底盤:玻璃質感
   let g=c.createRadialGradient(m,m,10,m,m,m-2);g.addColorStop(0,'rgba(22,32,72,.94)');g.addColorStop(1,'rgba(6,10,26,.94)');
   c.fillStyle=g;c.beginPath();c.arc(m,m,m-4,0,6.283);c.fill();
@@ -704,6 +719,9 @@ function drawCompass(){
     c.strokeStyle=k===0?'rgba(255,160,160,.8)':'rgba(190,210,255,.5)';c.lineWidth=1;c.stroke();c.restore();}
   for(let k=0;k<4;k++){c.save();c.rotate(Math.PI/4+k*Math.PI/2);c.fillStyle='rgba(150,185,255,.14)';
     c.beginPath();c.moveTo(0,-R*.62);c.lineTo(5,-5);c.lineTo(0,0);c.lineTo(-5,-5);c.closePath();c.fill();c.restore();}
+  // 目標標記
+  if(S.sel){c.save();c.rotate(S.sel.az*D2R);c.translate(0,-(m-31));c.shadowColor='#ffd27a';c.shadowBlur=10;c.fillStyle=S.sel.alt>0?'#ffd27a':'rgba(255,210,122,.4)';
+    c.beginPath();c.moveTo(0,-8);c.lineTo(7,0);c.lineTo(0,8);c.lineTo(-7,0);c.closePath();c.fill();c.restore();}
   // 方位字(保持直立)
   c.textAlign='center';c.textBaseline='middle';
   [['北',0,'#ff8a8a',26],['東',90,'#ffd27a',22],['南',180,'#ffd27a',22],['西',270,'#ffd27a',22]].forEach(([t,a,col,sz])=>{
@@ -747,9 +765,18 @@ function onOri(e){
   const v=[-(Math.cos(a)*Math.sin(g)+Math.sin(a)*Math.sin(b)*Math.cos(g)),-(Math.sin(a)*Math.sin(g)-Math.cos(a)*Math.sin(b)*Math.cos(g)),-Math.cos(b)*Math.cos(g)];
   if(vec){const k=0.28;for(let i=0;i<3;i++)v[i]=vec[i]+(v[i]-vec[i])*k;}
   const n=Math.hypot(v[0],v[1],v[2])||1;vec=[v[0]/n,v[1]/n,v[2]/n];
-  S.az=rev(Math.atan2(vec[0],vec[1])*R2D+S.decl+S.cal);
-  S.alt=Math.asin(Math.max(-1,Math.min(1,vec[2])))*R2D;
-  S.heading=S.az;
+  const off=S.decl+S.cal;
+  const backAz=rev(Math.atan2(vec[0],vec[1])*R2D+off);
+  const backAlt=Math.asin(Math.max(-1,Math.min(1,vec[2])))*R2D;
+  // 手機頂端(裝置 y 軸)方位:平放時用它,不受鏡頭朝下影響
+  const topAz=rev(Math.atan2(-Math.sin(a)*Math.cos(b),Math.cos(a)*Math.cos(b))*R2D+off);
+  // 越接近平放(鏡頭朝上/下),越採用頂端方位,避免羅盤亂跳
+  const t=Math.max(0,Math.min(1,(Math.abs(backAlt)-40)/25));
+  const dd=((topAz-backAz+540)%360)-180;
+  const target=rev(backAz+dd*t);
+  if(S.cmpHd==null)S.cmpHd=target;
+  else S.cmpHd=rev(S.cmpHd+(((target-S.cmpHd+540)%360)-180)*0.22);
+  S.az=S.cmpHd;S.alt=Math.max(-89,Math.min(89,backAlt));S.heading=S.cmpHd;
 }
 function updateSensorBtn(){
   const b=$('btn-sensor');b.textContent=S.sensors?'📡 羅盤已開啟(手持對準天空)':'📡 開啟羅盤與傾斜感測';
@@ -776,7 +803,7 @@ function refreshTop(){
   $('when').textContent=(S.live?'● 即時 ':'🕘 模擬 ')+(d.getMonth()+1)+'月'+d.getDate()+'日 '+pad(d.getHours())+':'+pad(d.getMinutes());
   const sea=seasonOf(d);$('season').textContent={春:'🌸 春季星空',夏:'☀️ 夏季星空',秋:'🍂 秋季星空',冬:'❄️ 冬季星空'}[sea];
   $('dayflag').style.display=SUNALT>-6?'block':'none';
-  const hd=S.view==='ar'?S.az:S.heading;
+  const hd=curHd();
   $('hdg').textContent=S.view==='ar'?azName(hd)+' '+Math.round(hd)+'° · 仰角 '+Math.round(S.alt)+'°':'上方=朝'+azName(hd)+' '+Math.round(hd)+'°';
   if(!timeUIBusy){$('bigtime').textContent=(d.getMonth()+1)+'/'+d.getDate()+'  '+pad(d.getHours())+':'+pad(d.getMinutes());
     $('date').value=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());$('tslider').value=d.getHours()*60+d.getMinutes();}
@@ -860,6 +887,8 @@ document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>toggleSheet(b.
 document.querySelectorAll('#seg-view button').forEach(b=>b.onclick=()=>setView(b.dataset.v));
 $('btn-sensor').onclick=async()=>{if(S.sensors){S.sensors=false;removeEventListener('deviceorientationabsolute',onOri,true);removeEventListener('deviceorientation',onOri,true);vec=null;updateSensorBtn();toast('羅盤已關閉,可用手指拖曳');}else{await enableSensors();}};
 $('fov').oninput=e=>{if(S.view==='ar')S.fov=+e.target.value;else S.dz=+e.target.value;};
+$('cmpwrap').onclick=openBig;
+$('bigcmp').onclick=()=>{bigOpen=false;$('bigcmp').style.display='none';};
 $('zin').onclick=()=>zoom(1.25);$('zout').onclick=()=>zoom(0.8);
 $('decl').oninput=e=>{S.decl=+e.target.value;updateDecl();};
 $('b-loc').onclick=locate;
